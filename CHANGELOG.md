@@ -1,3 +1,9 @@
+## 2.1.16 (2026-12-03)
+
+### Bug Fixes
+
+* ship workflow templates in the npm package ([#97](https://github.com/kikobeats/automate-release/issues/97)) ([2a27046](https://github.com/kikobeats/automate-release/commit/2a270462cb40601222e74618916e75e4b0540422))
+
 ## 2.1.15 (2026-10-28)
 
 ## 2.1.14 (2026-08-03)
