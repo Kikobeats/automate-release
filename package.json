@@ -68,6 +68,7 @@
     "standard-version": "latest"
   },
   "files": [
+    ".github",
     "README.md",
     "bin"
   ],
