@@ -520,13 +520,12 @@ test.serial(
     const outer = tmpdir(t)
     const inner = tmpdir(t)
     await git(outer, 'init', '-q')
-    const { GIT_DIR } = process.env
+    const { env } = process
     t.teardown(() => {
-      if (GIT_DIR === undefined) delete process.env.GIT_DIR
-      else process.env.GIT_DIR = GIT_DIR
+      process.env = env
     })
 
-    process.env.GIT_DIR = path.join(outer, '.git')
+    process.env = { ...env, GIT_DIR: path.join(outer, '.git') }
     await git(inner, 'init', '-q')
     await commit(inner, 'feat: sandbox')
 
