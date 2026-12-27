@@ -1,3 +1,9 @@
+## [2.1.18](https://github.com/kikobeats/automate-release/compare/v2.1.17...v2.1.18) (2026-12-27)
+
+### Bug Fixes
+
+* stop copying a commented-out cron workflow into projects ([#99](https://github.com/kikobeats/automate-release/issues/99)) ([03083e0](https://github.com/kikobeats/automate-release/commit/03083e05ba49657c5037f9b45c09f87f930e968a))
+
 ## [2.1.17](https://github.com/kikobeats/automate-release/compare/v2.1.16...v2.1.17) (2026-12-27)
 
 ### Bug Fixes
