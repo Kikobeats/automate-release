@@ -13,6 +13,18 @@ const rootPkg = require('../package.json')
 
 const MERGED_KEYS = ['devDependencies', 'nano-staged', 'simple-git-hooks']
 
+const LEGACY_SCRIPTS = {
+  postinstall: ['husky install'],
+  prerelease: [
+    'git-authors-cli',
+    'npm run update:check',
+    'npm run update:check && git-authors-cli',
+    'npm run update:check && npm run contributors'
+  ],
+  update: ['ncu -a', 'ncu -u'],
+  'update:check': ['ncu -- --error-level 2']
+}
+
 const highlight = command => `\`${white(command)}\``
 
 require('update-notifier')({ pkg: rootPkg }).notify()
@@ -40,9 +52,7 @@ module.exports = async ({ cwd } = {}) => {
       'commitlint.extends',
       'lint-staged',
       'scripts.contributors',
-      'scripts.postinstall',
       'scripts.postrelease',
-      'scripts.prerelease',
       'scripts.release',
       'scripts.release:changelog',
       'scripts.release:commit',
@@ -50,15 +60,17 @@ module.exports = async ({ cwd } = {}) => {
       'scripts.release:tag',
       'scripts.release:tags',
       'scripts.release:version',
-      'scripts.test',
-      'scripts.update:check',
-      'scripts.update'
+      'scripts.test'
     ],
     key => {
       const value = get(rootPkg, key)
       set(pkg, key, value)
     }
   )
+
+  forEach(LEGACY_SCRIPTS, (values, name) => {
+    if (values.includes(get(pkg, ['scripts', name]))) delete pkg.scripts[name]
+  })
 
   jsonFuture.save(pkgPath, pkg)
   await fs.copy(

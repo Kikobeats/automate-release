@@ -71,7 +71,7 @@ The human factor in a release should be limited to being the trigger: just push 
 
 ![](https://i.imgur.com/vEXF1PF.png)
 
-Re-running a failed release publishes whatever is missing from npm or GitHub, and commits starting with `docs` or `ci` never release. Running `automate-release` on an existing project keeps its own development dependencies and git hooks.
+Re-running a failed release publishes whatever is missing from npm or GitHub, and `docs:`, `docs(scope):`, `ci:` and `ci(scope):` commits don't start a release. Running `automate-release` on an existing project keeps the development dependencies, scripts and git hooks it doesn't define itself. `lint-staged` is replaced by `nano-staged`.
 
 A release is a commitment to your audience. `automate-release` ensures your users stay informed by reflecting your changes directly into the GitHub Release section, making your project look professional and transparent.
 

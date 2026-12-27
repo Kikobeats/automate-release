@@ -88,17 +88,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          tag=$(git tag --contains "$GITHUB_SHA" --sort=v:refname | head -n 1)
+          first_release_tag() {
+            git for-each-ref "$@" --count=1 --exclude='refs/tags/*-*' --format='%(refname:short)' 'refs/tags/v[0-9]*.[0-9]*.[0-9]*'
+          }
+          tag=$(first_release_tag --sort=v:refname --contains="$GITHUB_SHA")
           if [ -n "$tag" ]; then
             latest=false
             dist_tag=backfill
-            if [ "$tag" = "$(git tag --sort=-v:refname | head -n 1)" ]; then
+            if [ "$tag" = "$(first_release_tag --sort=-v:refname)" ]; then
               latest=true
               dist_tag=latest
             fi
             git checkout -q "$tag"
             name=$(node -p "require('./package.json').name")
-            [ -n "$(npm view "$name@${tag#v}" version)" ] || pnpm exec ci-publish || pnpm publish --access=public --no-git-checks --tag "$dist_tag"
+            [ -n "$(npm view "$name@${tag#v}" version "--//registry.npmjs.org/:_authToken=$NPM_TOKEN")" ] || npm_config_tag="$dist_tag" pnpm exec ci-publish || pnpm publish --access=public --no-git-checks --tag "$dist_tag"
             gh release view "$tag" > /dev/null || gh release create "$tag" --verify-tag --generate-notes --latest="$latest"
             exit 0
           fi
