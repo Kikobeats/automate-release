@@ -88,14 +88,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          first_release_tag() {
+          release_tag() {
             git for-each-ref "$@" --count=1 --exclude='refs/tags/*-*' --format='%(refname:short)' 'refs/tags/v[0-9]*.[0-9]*.[0-9]*'
           }
-          tag=$(first_release_tag --sort=v:refname --contains="$GITHUB_SHA")
+          tag=$(release_tag --sort=v:refname --contains="$GITHUB_SHA")
           if [ -n "$tag" ]; then
             latest=false
             dist_tag=backfill
-            if [ "$tag" = "$(first_release_tag --sort=-v:refname)" ]; then
+            if [ "$tag" = "$(release_tag --sort=-v:refname)" ]; then
               latest=true
               dist_tag=latest
             fi
