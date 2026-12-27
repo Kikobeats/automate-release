@@ -273,6 +273,15 @@ test.serial('a tag outside master does not count', async t => {
   )
 })
 
+test.serial('a higher release on another branch keeps latest', async t => {
+  const calls = await releaseStep(t, {
+    sideTags: ['v9.0.0'],
+    announced: false
+  })
+
+  t.deepEqual(calls, [GH_VIEW, `${GH_CREATE} --latest=false`, NPM_VIEW])
+})
+
 test.serial('a suffixed tag does not take latest away', async t => {
   t.deepEqual(
     await releaseStep(t, { tags: ['v9.0.0backup'], announced: false }),
