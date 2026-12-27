@@ -95,12 +95,17 @@ const cloneThenMoveMaster = async t => {
   return { origin, clone }
 }
 
+const RELEASE = ['pnpm release', 'tree feat: guard', 'stale dist']
+
 const releaseStep = async (
   t,
   {
     releases = ['1.2.3'],
     published = true,
+    lookupError = 'E404',
     announced = true,
+    creation = 0,
+    sideTags = [],
     ciPublish = 0,
     pnpmPublish = 0,
     tags = [],
@@ -115,6 +120,13 @@ const releaseStep = async (
   const sha = await git(dir, 'rev-parse', 'HEAD')
 
   for (const tag of tags) await git(dir, 'tag', tag)
+  const branch = await git(dir, 'branch', '--show-current')
+  for (const tag of sideTags) {
+    await git(dir, 'switch', '-q', '-c', `side-${tag}`, sha)
+    await commit(dir, 'chore: maintenance')
+    await git(dir, 'tag', tag)
+    await git(dir, 'switch', '-q', branch)
+  }
 
   for (const version of releases) {
     fs.writeFileSync(
@@ -126,30 +138,49 @@ const releaseStep = async (
     await git(dir, 'tag', '-a', `v${version}`, '-m', `v${version}`)
   }
 
-  stub(dir, 'npm', `${record('npm')}\n${published ? 'echo found' : 'exit 1'}`)
+  fs.writeFileSync(path.join(dir, '.git', 'info', 'exclude'), 'dist\n')
+  fs.writeFileSync(path.join(dir, 'dist'), 'built from master')
+
+  stub(
+    dir,
+    'npm',
+    `${record('npm')}\n${
+      published
+        ? `echo '${JSON.stringify('1.2.3')}'`
+        : `echo '${JSON.stringify({ error: { code: lookupError } })}'; exit 1`
+    }`
+  )
   stub(
     dir,
     'gh',
-    `${record('gh')}\n[ "$2" != view ] || exit ${announced ? 0 : 1}`
+    `${record('gh')}
+case $2 in view) exit ${announced ? 0 : 1} ;; create) exit ${creation} ;; esac`
   )
   stub(
     dir,
     'pnpm',
     `${record('pnpm')}
 git log -1 --format='tree %s' >> ${calls}
+[ ! -e dist ] || echo "stale dist" >> ${calls}
 case $1 in
   exec) echo "dist-tag $npm_config_tag" >> ${calls}; exit ${ciPublish} ;;
   publish) exit ${pnpmPublish} ;;
 esac`
   )
 
-  await run(dir, 'bash', ['-e', '-c', scriptOf('release', 'Release')], {
-    GITHUB_SHA: unknownCommit ? '0'.repeat(40) : sha,
-    NPM_TOKEN: 'secret',
-    npm_config_tag: '',
-    PATH: `${dir}:${process.env.PATH}`
-  })
-  return fs.readFileSync(calls, 'utf8').trim().split('\n')
+  const readCalls = () => fs.readFileSync(calls, 'utf8').trim().split('\n')
+  try {
+    await run(dir, 'bash', ['-e', '-c', scriptOf('release', 'Release')], {
+      GITHUB_SHA: unknownCommit ? '0'.repeat(40) : sha,
+      NPM_TOKEN: 'secret',
+      npm_config_tag: '',
+      PATH: `${dir}:${process.env.PATH}`
+    })
+  } catch (error) {
+    if (fs.existsSync(calls)) error.calls = readCalls()
+    throw error
+  }
+  return readCalls()
 }
 
 for (const message of [
@@ -192,9 +223,10 @@ test('every job checks out the full history of the latest master', t => {
 })
 
 const NPM_VIEW =
-  'npm view pkg@1.2.3 version --//registry.npmjs.org/:_authToken=secret'
+  'npm view pkg@1.2.3 version --json --//registry.npmjs.org/:_authToken=secret'
 const GH_VIEW = 'gh release view v1.2.3'
 const GH_CREATE = 'gh release create v1.2.3 --verify-tag --generate-notes'
+const INSTALL = ['pnpm install', 'tree chore(release): 1.2.3']
 const ciPublishAs = distTag => [
   'pnpm exec ci-publish',
   'tree chore(release): 1.2.3',
@@ -209,23 +241,55 @@ test.serial('a tag that is not a release does not count', async t => {
   t.deepEqual(
     await releaseStep(t, {
       releases: [],
-      tags: ['nightly', 'v1', 'v1.3.0-beta.0']
+      tags: ['nightly', 'v1', 'v1.3.0-beta.0', 'v2.0.0backup', 'v2.0.0.1']
     }),
-    ['pnpm release', 'tree feat: guard']
+    RELEASE
   )
+})
+
+test.serial('a tag outside master does not count', async t => {
+  t.deepEqual(
+    await releaseStep(t, { releases: [], sideTags: ['v0.9.0'] }),
+    RELEASE
+  )
+})
+
+test.serial('a suffixed tag does not take latest away', async t => {
+  t.deepEqual(
+    await releaseStep(t, { tags: ['v9.0.0backup'], announced: false }),
+    [GH_VIEW, `${GH_CREATE} --latest=true`, NPM_VIEW]
+  )
+})
+
+test.serial(
+  'a registry that cannot answer fails without publishing',
+  async t => {
+    await t.throwsAsync(
+      releaseStep(t, { published: false, lookupError: 'ECONNREFUSED' }),
+      { message: /ECONNREFUSED/ }
+    )
+  }
+)
+
+test.serial('a failed announcement still publishes to npm', async t => {
+  const error = await t.throwsAsync(
+    releaseStep(t, { published: false, announced: false, creation: 1 })
+  )
+
+  t.true(error.calls.includes('pnpm exec ci-publish'))
 })
 
 test.serial('a newer prerelease does not take latest away', async t => {
   t.deepEqual(await releaseStep(t, { releases: ['1.2.3', '2.0.0-beta.0'] }), [
-    NPM_VIEW,
-    GH_VIEW
+    GH_VIEW,
+    NPM_VIEW
   ])
   t.deepEqual(
     await releaseStep(t, {
       releases: ['1.2.3', '2.0.0-beta.0'],
       announced: false
     }),
-    [NPM_VIEW, GH_VIEW, `${GH_CREATE} --latest=true`]
+    [GH_VIEW, `${GH_CREATE} --latest=true`, NPM_VIEW]
   )
 })
 
@@ -236,37 +300,35 @@ test.serial('a commit git cannot find fails instead of releasing', async t => {
 })
 
 test.serial('a commit no release contains is released', async t => {
-  t.deepEqual(await releaseStep(t, { releases: [] }), [
-    'pnpm release',
-    'tree feat: guard'
-  ])
+  t.deepEqual(await releaseStep(t, { releases: [] }), RELEASE)
 })
 
 for (const { title, expected, ...options } of [
   {
     title: 'a released commit is not released again',
-    expected: [NPM_VIEW, GH_VIEW]
+    expected: [GH_VIEW, NPM_VIEW]
   },
   {
     title: 'a version missing from npm is published from its tag',
     published: false,
-    expected: [NPM_VIEW, ...ciPublishAs('latest'), GH_VIEW]
+    expected: [GH_VIEW, NPM_VIEW, ...INSTALL, ...ciPublishAs('latest')]
   },
   {
     title: 'pnpm publishes what ci-publish could not',
     published: false,
     ciPublish: 1,
     expected: [
+      GH_VIEW,
       NPM_VIEW,
+      ...INSTALL,
       ...ciPublishAs('latest'),
-      ...fallback('latest'),
-      GH_VIEW
+      ...fallback('latest')
     ]
   },
   {
     title: 'a release missing from GitHub is announced',
     announced: false,
-    expected: [NPM_VIEW, GH_VIEW, `${GH_CREATE} --latest=true`]
+    expected: [GH_VIEW, `${GH_CREATE} --latest=true`, NPM_VIEW]
   },
   {
     title: 'a superseded release is repaired without taking over latest',
@@ -275,11 +337,12 @@ for (const { title, expected, ...options } of [
     announced: false,
     ciPublish: 1,
     expected: [
-      NPM_VIEW,
-      ...ciPublishAs('backfill'),
-      ...fallback('backfill'),
       GH_VIEW,
-      `${GH_CREATE} --latest=false`
+      `${GH_CREATE} --latest=false`,
+      NPM_VIEW,
+      ...INSTALL,
+      ...ciPublishAs('backfill'),
+      ...fallback('backfill')
     ]
   }
 ]) {

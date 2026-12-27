@@ -89,9 +89,11 @@ jobs:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           release_tag() {
-            git for-each-ref "$@" --count=1 --exclude='refs/tags/*-*' --format='%(refname:short)' 'refs/tags/v[0-9]*.[0-9]*.[0-9]*'
+            local tags
+            tags=$(git for-each-ref "$@" --format='%(refname:short)' 'refs/tags/v*') || return
+            sed -nE '/^v[0-9]+\.[0-9]+\.[0-9]+$/{p;q;}' <<< "$tags"
           }
-          tag=$(release_tag --sort=v:refname --contains="$GITHUB_SHA")
+          tag=$(release_tag --sort=v:refname --merged=HEAD --contains="$GITHUB_SHA")
           if [ -n "$tag" ]; then
             latest=false
             dist_tag=backfill
@@ -100,9 +102,16 @@ jobs:
               dist_tag=latest
             fi
             git checkout -q "$tag"
+            announced=true
+            gh release view "$tag" > /dev/null || gh release create "$tag" --verify-tag --generate-notes --latest="$latest" || announced=false
             name=$(node -p "require('./package.json').name")
-            [ -n "$(npm view "$name@${tag#v}" version "--//registry.npmjs.org/:_authToken=$NPM_TOKEN")" ] || npm_config_tag="$dist_tag" pnpm exec ci-publish || pnpm publish --access=public --no-git-checks --tag "$dist_tag"
-            gh release view "$tag" > /dev/null || gh release create "$tag" --verify-tag --generate-notes --latest="$latest"
+            if ! found=$(npm view "$name@${tag#v}" version --json "--//registry.npmjs.org/:_authToken=$NPM_TOKEN"); then
+              grep -qE '"code": ?"E404"' <<< "$found" || { echo "$found" >&2; exit 1; }
+              git clean -qfdX
+              pnpm install
+              npm_config_tag="$dist_tag" pnpm exec ci-publish || pnpm publish --access=public --no-git-checks --tag "$dist_tag"
+            fi
+            [ "$announced" = true ] || exit 1
             exit 0
           fi
           pnpm release

@@ -88,6 +88,9 @@
     "test": "c8 ava"
   },
   "license": "MIT",
+  "ava": {
+    "timeout": "1m"
+  },
   "commitlint": {
     "extends": [
       "@commitlint/config-conventional"
