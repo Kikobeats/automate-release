@@ -59,6 +59,7 @@
     "c8": "latest",
     "ci-publish": "latest",
     "conventional-changelog": "latest",
+    "conventional-changelog-conventionalcommits": "latest",
     "finepack": "latest",
     "git-authors-cli": "latest",
     "github-generate-release": "latest",
@@ -75,18 +76,21 @@
   "scripts": {
     "contributors": "(git-authors-cli && finepack && git add package.json && git commit -m 'build: contributors' --no-verify) || true",
     "lint": "standard",
-    "postrelease": "pnpm release:tags && pnpm release:github && (ci-publish || pnpm publish --access=public)",
+    "postrelease": "pnpm release:tags && pnpm release:github && (ci-publish || pnpm publish --access=public --no-git-checks)",
     "pretest": "pnpm lint",
     "release": "pnpm release:version && pnpm release:changelog && pnpm release:commit && pnpm release:tag",
     "release:changelog": "conventional-changelog -p conventionalcommits -i CHANGELOG.md",
     "release:commit": "git add package.json CHANGELOG.md && git commit -m \"chore(release): $(node -p \"require('./package.json').version\")\"",
     "release:github": "github-generate-release",
     "release:tag": "git tag -a v$(node -p \"require('./package.json').version\") -m \"v$(node -p \"require('./package.json').version\")\"",
-    "release:tags": "git push origin HEAD:master --follow-tags",
+    "release:tags": "git push --atomic origin HEAD:master --follow-tags",
     "release:version": "standard-version --skip.changelog --skip.commit --skip.tag",
     "test": "c8 ava"
   },
   "license": "MIT",
+  "ava": {
+    "timeout": "1m"
+  },
   "commitlint": {
     "extends": [
       "@commitlint/config-conventional"

@@ -11,6 +11,20 @@ const path = require('path')
 
 const rootPkg = require('../package.json')
 
+const MERGED_KEYS = ['devDependencies', 'nano-staged', 'simple-git-hooks']
+
+const LEGACY_SCRIPTS = {
+  postinstall: ['husky install'],
+  prerelease: [
+    'git-authors-cli',
+    'npm run update:check',
+    'npm run update:check && git-authors-cli',
+    'npm run update:check && npm run contributors'
+  ],
+  update: ['ncu -a', 'ncu -u'],
+  'update:check': ['ncu -- --error-level 2']
+}
+
 const highlight = command => `\`${white(command)}\``
 
 require('update-notifier')({ pkg: rootPkg }).notify()
@@ -29,16 +43,15 @@ module.exports = async ({ cwd } = {}) => {
 
   const pkg = require(pkgPath)
 
+  forEach(MERGED_KEYS, key => {
+    set(pkg, key, { ...get(pkg, key), ...get(rootPkg, key) })
+  })
+
   forEach(
     [
       'commitlint.extends',
-      'devDependencies',
-      'lint-staged',
-      'nano-staged',
       'scripts.contributors',
-      'scripts.postinstall',
       'scripts.postrelease',
-      'scripts.prerelease',
       'scripts.release',
       'scripts.release:changelog',
       'scripts.release:commit',
@@ -46,10 +59,7 @@ module.exports = async ({ cwd } = {}) => {
       'scripts.release:tag',
       'scripts.release:tags',
       'scripts.release:version',
-      'scripts.test',
-      'scripts.update:check',
-      'scripts.update',
-      'simple-git-hooks'
+      'scripts.test'
     ],
     key => {
       const value = get(rootPkg, key)
@@ -57,8 +67,17 @@ module.exports = async ({ cwd } = {}) => {
     }
   )
 
+  forEach(LEGACY_SCRIPTS, (values, name) => {
+    if (values.includes(get(pkg, ['scripts', name]))) delete pkg.scripts[name]
+  })
+
+  delete pkg['lint-staged']
+
   jsonFuture.save(pkgPath, pkg)
-  await Promise.all([fs.copy(path.resolve(__dirname, '../.github'), '.github')])
+  await fs.copy(
+    path.resolve(__dirname, '../.github'),
+    path.join(cwd, '.github')
+  )
 
   console.log()
   console.log(

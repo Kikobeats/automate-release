@@ -8,6 +8,7 @@ on:
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
+  queue: max
 
 env:
   pnpm_config_dangerously_allow_all_builds: true
@@ -21,6 +22,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
+          ref: master
           fetch-depth: 0
           token: ${{ secrets.GH_TOKEN }}
       - name: Setup Node.js
@@ -40,19 +42,24 @@ jobs:
           pnpm contributors
       - name: Push changes
         run: |
-          git push origin ${{ github.head_ref }}
+          git pull --rebase --autostash origin master
+          git push origin HEAD:master
 
   release:
     if: |
       !startsWith(github.event.head_commit.message, 'chore(release):') &&
       !startsWith(github.event.head_commit.message, 'docs:') &&
-      !startsWith(github.event.head_commit.message, 'ci:')
+      !startsWith(github.event.head_commit.message, 'docs(') &&
+      !startsWith(github.event.head_commit.message, 'ci:') &&
+      !startsWith(github.event.head_commit.message, 'ci(')
     needs: [contributors]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
+          ref: master
+          fetch-depth: 0
           token: ${{ secrets.GH_TOKEN }}
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -62,11 +69,10 @@ jobs:
         uses: pnpm/action-setup@v6
         with:
           version: latest
-      - name: Sync master
+      - name: Configure git
         run: |
           git config --global user.email "${{ secrets.GIT_EMAIL }}"
           git config --global user.name "${{ secrets.GIT_USERNAME }}"
-          git pull origin master
       - name: Install
         run: pnpm install
       - name: Test
@@ -82,8 +88,34 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          if git log -1 --format='%s' | grep -qE '^chore\(release\)'; then
-            echo "tip is already a release commit — nothing to publish"
+          release_tag() {
+            local tags
+            tags=$(git for-each-ref "$@" --format='%(refname:short)' 'refs/tags/v*') || return
+            sed -nE '/^v[0-9]+\.[0-9]+\.[0-9]+$/{p;q;}' <<< "$tags"
+          }
+          tag=$(release_tag --sort=v:refname --merged=HEAD --contains="$GITHUB_SHA")
+          if [ -n "$tag" ]; then
+            latest=false
+            dist_tag=backfill
+            if [ "$tag" = "$(release_tag --sort=-v:refname)" ]; then
+              latest=true
+              dist_tag=latest
+            fi
+            git checkout -q "$tag"
+            announced=true
+            gh release view "$tag" > /dev/null || gh release create "$tag" --verify-tag --generate-notes --latest="$latest" || announced=false
+            name=$(node -p "require('./package.json').name")
+            if ! found=$(npm view "$name@${tag#v}" version --json "--//registry.npmjs.org/:_authToken=$NPM_TOKEN"); then
+              grep -qF '"code": "E404"' <<< "$found" || { echo "$found" >&2; exit 1; }
+              git clean -qfdX
+              (
+                unset GH_TOKEN NPM_TOKEN
+                pnpm install
+                pnpm test
+              )
+              npm_config_tag="$dist_tag" pnpm exec ci-publish || pnpm publish --access=public --no-git-checks --tag "$dist_tag"
+            fi
+            [ "$announced" = true ] || exit 1
             exit 0
           fi
           pnpm release
