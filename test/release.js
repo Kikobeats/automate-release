@@ -241,7 +241,14 @@ test.serial('a tag that is not a release does not count', async t => {
   t.deepEqual(
     await releaseStep(t, {
       releases: [],
-      tags: ['nightly', 'v1', 'v1.3.0-beta.0', 'v2.0.0backup', 'v2.0.0.1']
+      tags: [
+        'nightly',
+        'v1',
+        'v1.3.0-beta.0',
+        'v2.0.0backup',
+        'v2.0.0.1',
+        'vendor-v9.0.0'
+      ]
     }),
     RELEASE
   )
