@@ -108,6 +108,7 @@ const releaseStep = async (
     sideTags = [],
     ciPublish = 0,
     pnpmPublish = 0,
+    tagTests = 0,
     tags = [],
     unknownCommit = false
   } = {}
@@ -166,9 +167,11 @@ case $2 in view) exit ${announced ? 0 : 1} ;; create) exit ${creation} ;; esac`
     `${record('pnpm')}
 git log -1 --format='tree %s' >> ${calls}
 [ ! -e dist ] || echo "stale dist" >> ${calls}
+[ -n "$GH_TOKEN$NPM_TOKEN" ] || echo "without tokens" >> ${calls}
 case $1 in
   exec) echo "dist-tag $npm_config_tag" >> ${calls}; exit ${ciPublish} ;;
   publish) exit ${pnpmPublish} ;;
+  test) exit ${tagTests} ;;
 esac`
   )
 
@@ -176,6 +179,7 @@ esac`
   try {
     await run(dir, 'bash', ['-e', '-c', scriptOf('release', 'Release')], {
       GITHUB_SHA: unknownCommit ? '0'.repeat(40) : sha,
+      GH_TOKEN: 'secret',
       NPM_TOKEN: 'secret',
       npm_config_tag: '',
       PATH: `${dir}:${process.env.PATH}`
@@ -230,7 +234,11 @@ const NPM_VIEW =
   'npm view pkg@1.2.3 version --json --//registry.npmjs.org/:_authToken=secret'
 const GH_VIEW = 'gh release view v1.2.3'
 const GH_CREATE = 'gh release create v1.2.3 --verify-tag --generate-notes'
-const INSTALL = ['pnpm install', 'tree chore(release): 1.2.3']
+const PREPARE = ['install', 'test'].flatMap(command => [
+  `pnpm ${command}`,
+  'tree chore(release): 1.2.3',
+  'without tokens'
+])
 const ciPublishAs = distTag => [
   'pnpm exec ci-publish',
   'tree chore(release): 1.2.3',
@@ -282,6 +290,14 @@ test.serial(
   }
 )
 
+test.serial('a tag whose tests fail is not published', async t => {
+  const error = await t.throwsAsync(
+    releaseStep(t, { published: false, tagTests: 1 })
+  )
+
+  t.false(error.calls.includes('pnpm exec ci-publish'))
+})
+
 test.serial('a failed announcement still publishes to npm', async t => {
   const error = await t.throwsAsync(
     releaseStep(t, { published: false, announced: false, creation: 1 })
@@ -322,7 +338,7 @@ for (const { title, expected, ...options } of [
   {
     title: 'a version missing from npm is published from its tag',
     published: false,
-    expected: [GH_VIEW, NPM_VIEW, ...INSTALL, ...ciPublishAs('latest')]
+    expected: [GH_VIEW, NPM_VIEW, ...PREPARE, ...ciPublishAs('latest')]
   },
   {
     title: 'pnpm publishes what ci-publish could not',
@@ -331,7 +347,7 @@ for (const { title, expected, ...options } of [
     expected: [
       GH_VIEW,
       NPM_VIEW,
-      ...INSTALL,
+      ...PREPARE,
       ...ciPublishAs('latest'),
       ...fallback('latest')
     ]
@@ -351,7 +367,7 @@ for (const { title, expected, ...options } of [
       GH_VIEW,
       `${GH_CREATE} --latest=false`,
       NPM_VIEW,
-      ...INSTALL,
+      ...PREPARE,
       ...ciPublishAs('backfill'),
       ...fallback('backfill')
     ]

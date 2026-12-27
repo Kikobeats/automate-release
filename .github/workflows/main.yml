@@ -108,7 +108,11 @@ jobs:
             if ! found=$(npm view "$name@${tag#v}" version --json "--//registry.npmjs.org/:_authToken=$NPM_TOKEN"); then
               grep -qF '"code": "E404"' <<< "$found" || { echo "$found" >&2; exit 1; }
               git clean -qfdX
-              pnpm install
+              (
+                unset GH_TOKEN NPM_TOKEN
+                pnpm install
+                pnpm test
+              )
               npm_config_tag="$dist_tag" pnpm exec ci-publish || pnpm publish --access=public --no-git-checks --tag "$dist_tag"
             fi
             [ "$announced" = true ] || exit 1
