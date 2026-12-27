@@ -45,8 +45,16 @@ const GIT_ENV = {
   GIT_CONFIG_NOSYSTEM: '1'
 }
 
+const withoutGitVariables = env =>
+  Object.fromEntries(
+    Object.entries(env).filter(([name]) => !name.startsWith('GIT_'))
+  )
+
 const run = (cwd, file, args, env) =>
-  exec(file, args, { cwd, env: { ...process.env, ...GIT_ENV, ...env } })
+  exec(file, args, {
+    cwd,
+    env: { ...withoutGitVariables(process.env), ...GIT_ENV, ...env }
+  })
 
 const git = async (cwd, ...args) => (await run(cwd, 'git', args)).stdout.trim()
 
@@ -429,7 +437,58 @@ test('the publish fallback ignores the lockfile an install leaves behind', t => 
   t.regex(pkg.scripts.postrelease, /pnpm publish [^)]*--no-git-checks/)
 })
 
+const PUBLISH = 'pnpm publish --access=public --no-git-checks'
+const PUSHED = ['pnpm release:tags', 'pnpm release:github']
+
+for (const { title, ciPublish, expected } of [
+  {
+    title: 'a release publishes once when ci-publish works',
+    ciPublish: 0,
+    expected: [...PUSHED, 'ci-publish']
+  },
+  {
+    title: 'a release falls back to pnpm when ci-publish fails',
+    ciPublish: 1,
+    expected: [...PUSHED, 'ci-publish', PUBLISH]
+  }
+]) {
+  test(title, async t => {
+    const dir = tmpdir(t)
+    const calls = path.join(dir, 'calls')
+    stub(dir, 'pnpm', `echo "pnpm $*" >> ${calls}`)
+    stub(dir, 'ci-publish', `echo ci-publish >> ${calls}; exit ${ciPublish}`)
+
+    await run(dir, 'sh', ['-c', pkg.scripts.postrelease], {
+      PATH: `${dir}:${process.env.PATH}`
+    })
+
+    t.deepEqual(fs.readFileSync(calls, 'utf8').trim().split('\n'), expected)
+  })
+}
+
 test('the changelog preset is a declared dependency', t => {
   const [, preset] = pkg.scripts['release:changelog'].match(/-p (\S+)/)
   t.truthy(pkg.devDependencies[`conventional-changelog-${preset}`])
 })
+
+test.serial(
+  'an inherited git environment does not reach the sandbox',
+  async t => {
+    const outer = tmpdir(t)
+    const inner = tmpdir(t)
+    await git(outer, 'init', '-q')
+    const { GIT_DIR } = process.env
+    t.teardown(() => {
+      if (GIT_DIR === undefined) delete process.env.GIT_DIR
+      else process.env.GIT_DIR = GIT_DIR
+    })
+
+    process.env.GIT_DIR = path.join(outer, '.git')
+    await git(inner, 'init', '-q')
+    await commit(inner, 'feat: sandbox')
+
+    t.is(await git(inner, 'log', '-1', '--format=%s'), 'feat: sandbox')
+    t.true(fs.existsSync(path.join(inner, '.git')))
+    t.is(fs.readdirSync(path.join(outer, '.git/refs/heads')).length, 0)
+  }
+)
