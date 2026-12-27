@@ -47,6 +47,19 @@ test('write the workflows inside the target project', async t => {
   t.is(result.scripts['release:tags'], pkg.scripts['release:tags'])
 })
 
+test('copy only workflows that declare jobs', async t => {
+  const { cwd } = await initProject(t, {})
+  const workflows = path.join(cwd, '.github/workflows')
+  const jobless = fs
+    .readdirSync(workflows)
+    .filter(
+      file =>
+        !/^jobs:/m.test(fs.readFileSync(path.join(workflows, file), 'utf8'))
+    )
+
+  t.deepEqual(jobless, [])
+})
+
 test('keep the scripts the project wrote itself', async t => {
   const scripts = {
     postinstall: 'patch-package',
