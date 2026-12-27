@@ -11,6 +11,8 @@ const path = require('path')
 
 const rootPkg = require('../package.json')
 
+const MERGED_KEYS = ['devDependencies', 'nano-staged', 'simple-git-hooks']
+
 const highlight = command => `\`${white(command)}\``
 
 require('update-notifier')({ pkg: rootPkg }).notify()
@@ -29,12 +31,14 @@ module.exports = async ({ cwd } = {}) => {
 
   const pkg = require(pkgPath)
 
+  forEach(MERGED_KEYS, key => {
+    set(pkg, key, { ...get(pkg, key), ...get(rootPkg, key) })
+  })
+
   forEach(
     [
       'commitlint.extends',
-      'devDependencies',
       'lint-staged',
-      'nano-staged',
       'scripts.contributors',
       'scripts.postinstall',
       'scripts.postrelease',
@@ -48,8 +52,7 @@ module.exports = async ({ cwd } = {}) => {
       'scripts.release:version',
       'scripts.test',
       'scripts.update:check',
-      'scripts.update',
-      'simple-git-hooks'
+      'scripts.update'
     ],
     key => {
       const value = get(rootPkg, key)
@@ -58,7 +61,10 @@ module.exports = async ({ cwd } = {}) => {
   )
 
   jsonFuture.save(pkgPath, pkg)
-  await Promise.all([fs.copy(path.resolve(__dirname, '../.github'), '.github')])
+  await fs.copy(
+    path.resolve(__dirname, '../.github'),
+    path.join(cwd, '.github')
+  )
 
   console.log()
   console.log(
