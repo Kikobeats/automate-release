@@ -440,27 +440,57 @@ test('the publish fallback ignores the lockfile an install leaves behind', t => 
 const PUBLISH = 'pnpm publish --access=public --no-git-checks'
 const PUSHED = ['pnpm release:tags', 'pnpm release:github']
 
-for (const { title, ciPublish, expected } of [
+for (const { title, failing, expected, fails = false } of [
   {
     title: 'a release publishes once when ci-publish works',
-    ciPublish: 0,
+    failing: [],
     expected: [...PUSHED, 'ci-publish']
   },
   {
     title: 'a release falls back to pnpm when ci-publish fails',
-    ciPublish: 1,
+    failing: ['ci-publish'],
     expected: [...PUSHED, 'ci-publish', PUBLISH]
+  },
+  {
+    title: 'a release that no publisher can publish fails',
+    failing: ['ci-publish', 'publish'],
+    expected: [...PUSHED, 'ci-publish', PUBLISH],
+    fails: true
+  },
+  {
+    title: 'a rejected push publishes nothing',
+    failing: ['release:tags'],
+    expected: PUSHED.slice(0, 1),
+    fails: true
+  },
+  {
+    title: 'a failed GitHub release publishes nothing',
+    failing: ['release:github'],
+    expected: PUSHED,
+    fails: true
   }
 ]) {
   test(title, async t => {
     const dir = tmpdir(t)
     const calls = path.join(dir, 'calls')
-    stub(dir, 'pnpm', `echo "pnpm $*" >> ${calls}`)
-    stub(dir, 'ci-publish', `echo ci-publish >> ${calls}; exit ${ciPublish}`)
+    const patterns = [...failing, "''"].join('|')
+    stub(
+      dir,
+      'pnpm',
+      `echo "pnpm $*" >> ${calls}\ncase $1 in ${patterns}) exit 1 ;; esac`
+    )
+    stub(
+      dir,
+      'ci-publish',
+      `echo ci-publish >> ${calls}; exit ${Number(
+        failing.includes('ci-publish')
+      )}`
+    )
 
-    await run(dir, 'sh', ['-c', pkg.scripts.postrelease], {
+    const release = run(dir, 'sh', ['-c', pkg.scripts.postrelease], {
       PATH: `${dir}:${process.env.PATH}`
     })
+    await (fails ? t.throwsAsync(release) : release)
 
     t.deepEqual(fs.readFileSync(calls, 'utf8').trim().split('\n'), expected)
   })
@@ -469,6 +499,19 @@ for (const { title, ciPublish, expected } of [
 test('the changelog preset is a declared dependency', t => {
   const [, preset] = pkg.scripts['release:changelog'].match(/-p (\S+)/)
   t.truthy(pkg.devDependencies[`conventional-changelog-${preset}`])
+})
+
+test('only the git variables are stripped from the environment', t => {
+  t.deepEqual(
+    withoutGitVariables({
+      GIT_DIR: '.git',
+      GIT_INDEX_FILE: 'index',
+      GIT_WORK_TREE: '.',
+      GITHUB_SHA: 'sha',
+      PATH: '/bin'
+    }),
+    { GITHUB_SHA: 'sha', PATH: '/bin' }
+  )
 })
 
 test.serial(
