@@ -147,7 +147,11 @@ const releaseStep = async (
     `${record('npm')}\n${
       published
         ? `echo '${JSON.stringify('1.2.3')}'`
-        : `echo '${JSON.stringify({ error: { code: lookupError } })}'; exit 1`
+        : `echo '${JSON.stringify(
+          { error: { code: lookupError } },
+          null,
+          2
+        )}'; exit 1`
     }`
   )
   stub(

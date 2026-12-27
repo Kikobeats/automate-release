@@ -106,7 +106,7 @@ jobs:
             gh release view "$tag" > /dev/null || gh release create "$tag" --verify-tag --generate-notes --latest="$latest" || announced=false
             name=$(node -p "require('./package.json').name")
             if ! found=$(npm view "$name@${tag#v}" version --json "--//registry.npmjs.org/:_authToken=$NPM_TOKEN"); then
-              grep -qE '"code": ?"E404"' <<< "$found" || { echo "$found" >&2; exit 1; }
+              grep -qF '"code": "E404"' <<< "$found" || { echo "$found" >&2; exit 1; }
               git clean -qfdX
               pnpm install
               npm_config_tag="$dist_tag" pnpm exec ci-publish || pnpm publish --access=public --no-git-checks --tag "$dist_tag"
