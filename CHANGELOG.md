@@ -1,3 +1,9 @@
+## [2.1.17](https://github.com/kikobeats/automate-release/compare/v2.1.16...v2.1.17) (2026-12-27)
+
+### Bug Fixes
+
+* harden the release workflow and keep project dependencies on init ([#98](https://github.com/kikobeats/automate-release/issues/98)) ([9f6d0ae](https://github.com/kikobeats/automate-release/commit/9f6d0aec055496b740fa836fa512553ac4d7cfc4))
+
 ## 2.1.16 (2026-12-03)
 
 ### Bug Fixes
