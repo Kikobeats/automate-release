@@ -50,7 +50,6 @@ module.exports = async ({ cwd } = {}) => {
   forEach(
     [
       'commitlint.extends',
-      'lint-staged',
       'scripts.contributors',
       'scripts.postrelease',
       'scripts.release',
@@ -71,6 +70,8 @@ module.exports = async ({ cwd } = {}) => {
   forEach(LEGACY_SCRIPTS, (values, name) => {
     if (values.includes(get(pkg, ['scripts', name]))) delete pkg.scripts[name]
   })
+
+  delete pkg['lint-staged']
 
   jsonFuture.save(pkgPath, pkg)
   await fs.copy(

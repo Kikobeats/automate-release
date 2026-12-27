@@ -50,6 +50,9 @@ const run = (cwd, file, args, env) =>
 
 const git = async (cwd, ...args) => (await run(cwd, 'git', args)).stdout.trim()
 
+const commit = (cwd, message) =>
+  git(cwd, 'commit', '-q', '--allow-empty', '-m', message)
+
 const tmpdir = t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'automate-release-'))
   t.teardown(() => fs.rmSync(dir, { recursive: true, force: true }))
@@ -74,6 +77,24 @@ const stub = (dir, name, body) =>
     mode: 0o755
   })
 
+const cloneThenMoveMaster = async t => {
+  const dir = tmpdir(t)
+  const [origin, clone, other] = ['origin', 'clone', 'other'].map(name =>
+    path.join(dir, name)
+  )
+
+  await git(dir, 'init', '-q', '--bare', '-b', 'master', origin)
+  await git(dir, 'clone', '-q', origin, clone)
+  fs.writeFileSync(path.join(clone, 'package.json'), '{}')
+  await git(clone, 'add', 'package.json')
+  await commit(clone, 'feat: guard')
+  await git(clone, 'push', '-q', 'origin', 'HEAD:master')
+  await git(dir, 'clone', '-q', origin, other)
+  await commit(other, 'fix: meanwhile')
+  await git(other, 'push', '-q', 'origin', 'HEAD:master')
+  return { origin, clone }
+}
+
 const releaseStep = async (
   t,
   {
@@ -89,11 +110,8 @@ const releaseStep = async (
   const dir = tmpdir(t)
   const calls = path.join(dir, '.git', 'calls')
   const record = name => `echo "${name} $*" >> ${calls}`
-  const commit = message =>
-    git(dir, 'commit', '-q', '--allow-empty', '-m', message)
-
   await git(dir, 'init', '-q')
-  await commit('feat: guard')
+  await commit(dir, 'feat: guard')
   const sha = await git(dir, 'rev-parse', 'HEAD')
 
   for (const tag of tags) await git(dir, 'tag', tag)
@@ -104,7 +122,7 @@ const releaseStep = async (
       JSON.stringify({ name: 'pkg', version })
     )
     await git(dir, 'add', 'package.json')
-    await commit(`chore(release): ${version}`)
+    await commit(dir, `chore(release): ${version}`)
     await git(dir, 'tag', '-a', `v${version}`, '-m', `v${version}`)
   }
 
@@ -282,50 +300,25 @@ test('a pending release run is never replaced by a newer one', t => {
 })
 
 test.serial('a rejected release push leaves no tag behind', async t => {
-  const dir = tmpdir(t)
-  const [origin, release, other] = ['origin', 'release', 'other'].map(name =>
-    path.join(dir, name)
-  )
-  const commit = (cwd, message) =>
-    git(cwd, 'commit', '-q', '--allow-empty', '-m', message)
-
-  await git(dir, 'init', '-q', '--bare', '-b', 'master', origin)
-  await git(dir, 'clone', '-q', origin, release)
-  await commit(release, 'feat: guard')
-  await git(release, 'push', '-q', 'origin', 'HEAD:master')
-  await git(dir, 'clone', '-q', origin, other)
-  await commit(other, 'fix: meanwhile')
-  await git(other, 'push', '-q', 'origin', 'HEAD:master')
-  await commit(release, 'chore(release): 1.2.3')
-  await git(release, 'tag', '-a', 'v1.2.3', '-m', 'v1.2.3')
+  const { origin, clone } = await cloneThenMoveMaster(t)
+  await commit(clone, 'chore(release): 1.2.3')
+  await git(clone, 'tag', '-a', 'v1.2.3', '-m', 'v1.2.3')
 
   const [file, ...args] = pkg.scripts['release:tags'].split(' ')
-  await t.throwsAsync(run(release, file, args))
+  await t.throwsAsync(run(clone, file, args))
   t.is(await git(origin, 'tag', '--list'), '')
 })
 
 test.serial('a moved master does not block the contributors push', async t => {
-  const dir = tmpdir(t)
-  const [origin, job, other] = ['origin', 'job', 'other'].map(name =>
-    path.join(dir, name)
-  )
-  const commit = (cwd, message) =>
-    git(cwd, 'commit', '-q', '--allow-empty', '-m', message)
+  const { origin, clone } = await cloneThenMoveMaster(t)
+  await commit(clone, 'build: contributors')
+  fs.writeFileSync(path.join(clone, 'package.json'), '{ "left": "by install" }')
 
-  await git(dir, 'init', '-q', '--bare', '-b', 'master', origin)
-  await git(dir, 'clone', '-q', origin, job)
-  const manifest = path.join(job, 'package.json')
-  fs.writeFileSync(manifest, '{}')
-  await git(job, 'add', 'package.json')
-  await commit(job, 'feat: guard')
-  await git(job, 'push', '-q', 'origin', 'HEAD:master')
-  await git(dir, 'clone', '-q', origin, other)
-  await commit(other, 'fix: meanwhile')
-  await git(other, 'push', '-q', 'origin', 'HEAD:master')
-  await commit(job, 'build: contributors')
-  fs.writeFileSync(manifest, '{ "left": "by install" }')
-
-  await run(job, 'bash', ['-e', '-c', scriptOf('contributors', 'Push changes')])
+  await run(clone, 'bash', [
+    '-e',
+    '-c',
+    scriptOf('contributors', 'Push changes')
+  ])
 
   t.is(
     await git(origin, 'log', '-1', '--format=%s', 'master'),
